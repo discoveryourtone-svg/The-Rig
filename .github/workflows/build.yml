@@ -75,24 +75,54 @@ jobs:
             7z a "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-win-App.zip" "Standalone/The Rig.exe"
           fi
 
-      # DMG: the standalone app plus both plugins, in one disk image
+      # DMG: one installer package (app + VST3 + AU) inside a disk image.
+      # Double-clicking "Install The Rig" installs everything to the right places.
       - name: Make DMG (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          STAGE=dmg-stage
-          rm -rf "$STAGE" && mkdir -p "$STAGE/Plug-Ins" dist
-          cp -R "build/TheRig_artefacts/Release/Standalone/The Rig.app" "$STAGE/"
-          cp -R "build/TheRig_artefacts/Release/VST3/The Rig.vst3" "$STAGE/Plug-Ins/"
-          cp -R "build/TheRig_artefacts/Release/AU/The Rig.component" "$STAGE/Plug-Ins/"
-          cat > "$STAGE/Plug-Ins/READ ME.txt" <<'EOF'
-          To install the plugins, copy them to:
-            VST3:  /Library/Audio/Plug-Ins/VST3/   (or ~/Library/Audio/Plug-Ins/VST3/)
-            AU:    /Library/Audio/Plug-Ins/Components/
-          Then rescan plugins in your DAW.
+          set -euo pipefail
+          VER="${{ steps.ver.outputs.version }}"
+          B="build/TheRig_artefacts/Release"
+          ROOT="pkgroot"
+          rm -rf "$ROOT" dmg-stage && mkdir -p "$ROOT/Applications" \
+            "$ROOT/Library/Audio/Plug-Ins/VST3" "$ROOT/Library/Audio/Plug-Ins/Components" dmg-stage dist
+          cp -R "$B/Standalone/The Rig.app" "$ROOT/Applications/"
+          cp -R "$B/VST3/The Rig.vst3" "$ROOT/Library/Audio/Plug-Ins/VST3/"
+          cp -R "$B/AU/The Rig.component" "$ROOT/Library/Audio/Plug-Ins/Components/"
+          # Stop the installer moving the app to some other copy it finds on the Mac
+          cat > component.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <array>
+            <dict>
+              <key>RootRelativeBundlePath</key><string>Applications/The Rig.app</string>
+              <key>BundleIsRelocatable</key><false/>
+              <key>BundleIsVersionChecked</key><false/>
+              <key>BundleOverwriteAction</key><string>upgrade</string>
+            </dict>
+            <dict>
+              <key>RootRelativeBundlePath</key><string>Library/Audio/Plug-Ins/VST3/The Rig.vst3</string>
+              <key>BundleIsRelocatable</key><false/>
+              <key>BundleIsVersionChecked</key><false/>
+              <key>BundleOverwriteAction</key><string>upgrade</string>
+            </dict>
+            <dict>
+              <key>RootRelativeBundlePath</key><string>Library/Audio/Plug-Ins/Components/The Rig.component</string>
+              <key>BundleIsRelocatable</key><false/>
+              <key>BundleIsVersionChecked</key><false/>
+              <key>BundleOverwriteAction</key><string>upgrade</string>
+            </dict>
+          </array>
+          </plist>
           EOF
-          hdiutil create -volname "The Rig" -srcfolder "$STAGE" -ov -format UDZO \
-            "dist/TheRig-${{ steps.ver.outputs.version }}-mac.dmg"
+          pkgbuild --root "$ROOT" --component-plist component.plist \
+            --identifier com.discoveryourtone.therig --version "$VER" \
+            --install-location / --ownership recommended \
+            "dmg-stage/Install The Rig.pkg"
+          hdiutil create -volname "The Rig $VER" -srcfolder dmg-stage -ov -format UDZO \
+            "dist/TheRig-$VER-mac.dmg"
 
       # Windows installer: standalone app + VST3 in one setup.exe (Inno Setup)
       - name: Make installer (Windows)
