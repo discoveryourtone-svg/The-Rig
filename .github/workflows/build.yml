@@ -100,7 +100,8 @@ jobs:
         shell: bash
         run: |
           choco install innosetup -y --no-progress
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer/TheRig.iss
+          ls -la "build/TheRig_artefacts/Release/Standalone" "build/TheRig_artefacts/Release/VST3" || true
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer/TheRig.iss 2>&1
 
       - uses: actions/upload-artifact@v4
         with:
