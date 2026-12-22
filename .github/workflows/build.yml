@@ -75,14 +75,41 @@ jobs:
             7z a "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-win-App.zip" "Standalone/The Rig.exe"
           fi
 
+      # DMG: the standalone app plus both plugins, in one disk image
+      - name: Make DMG (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          STAGE=dmg-stage
+          rm -rf "$STAGE" && mkdir -p "$STAGE/Plug-Ins" dist
+          cp -R "build/TheRig_artefacts/Release/Standalone/The Rig.app" "$STAGE/"
+          cp -R "build/TheRig_artefacts/Release/VST3/The Rig.vst3" "$STAGE/Plug-Ins/"
+          cp -R "build/TheRig_artefacts/Release/AU/The Rig.component" "$STAGE/Plug-Ins/"
+          cat > "$STAGE/Plug-Ins/READ ME.txt" <<'EOF'
+          To install the plugins, copy them to:
+            VST3:  /Library/Audio/Plug-Ins/VST3/   (or ~/Library/Audio/Plug-Ins/VST3/)
+            AU:    /Library/Audio/Plug-Ins/Components/
+          Then rescan plugins in your DAW.
+          EOF
+          hdiutil create -volname "The Rig" -srcfolder "$STAGE" -ov -format UDZO \
+            "dist/TheRig-${{ steps.ver.outputs.version }}-mac.dmg"
+
+      # Windows installer: standalone app + VST3 in one setup.exe (Inno Setup)
+      - name: Make installer (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install innosetup -y --no-progress
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer/TheRig.iss
+
       - uses: actions/upload-artifact@v4
         with:
           name: TheRig-${{ steps.ver.outputs.version }}-${{ runner.os }}
-          path: dist/*.zip
+          path: dist/*
 
       - name: Publish release (tagged builds)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: dist/*.zip
+          files: dist/*
