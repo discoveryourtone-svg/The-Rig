@@ -1,0 +1,88 @@
+name: Build The Rig
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets tagged builds publish a draft GitHub Release
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Universal)
+            os: macos-15
+            generator: Xcode
+          - name: Windows
+            os: windows-2022
+            generator: Visual Studio 17 2022
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "version=$(sed -nE 's/^project\(TheRig VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure
+        run: cmake -B build -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4 --target TheRig_VST3 TheRig_Standalone
+
+      - name: Build AU (macOS)
+        if: runner.os == 'macOS'
+        run: cmake --build build --config Release --parallel 4 --target TheRig_AU
+
+      # pluginval: the industry-standard plugin stress test
+      - name: Validate (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process \
+            "build/TheRig_artefacts/Release/VST3/The Rig.vst3"
+
+      - name: Validate (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          unzip -q -o pluginval.zip -d pluginval
+          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process \
+            "build/TheRig_artefacts/Release/VST3/The Rig.vst3"
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cd build/TheRig_artefacts/Release
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "VST3/The Rig.vst3" "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-mac-VST3.zip"
+            ditto -c -k --sequesterRsrc --keepParent "AU/The Rig.component" "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-mac-AU.zip"
+            ditto -c -k --sequesterRsrc --keepParent "Standalone/The Rig.app" "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-mac-App.zip"
+          else
+            7z a "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-win-VST3.zip" "VST3/The Rig.vst3"
+            7z a "$GITHUB_WORKSPACE/dist/TheRig-${{ steps.ver.outputs.version }}-win-App.zip" "Standalone/The Rig.exe"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheRig-${{ steps.ver.outputs.version }}-${{ runner.os }}
+          path: dist/*.zip
+
+      - name: Publish release (tagged builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: dist/*.zip

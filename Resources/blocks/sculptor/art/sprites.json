@@ -1,0 +1,110 @@
+{
+ "face": [
+  120.0,
+  188.0
+ ],
+ "screen": {
+  "centre": [
+   60.0,
+   46.67
+  ],
+  "glass_r": 32.33,
+  "bezel_r": 36.0
+ },
+ "knobs": {
+  "low": {
+   "centre": [
+    30.0,
+    94.67
+   ],
+   "d": 15.3,
+   "label": "LOW"
+  },
+  "mid": {
+   "centre": [
+    60.0,
+    94.67
+   ],
+   "d": 15.3,
+   "label": "MID"
+  },
+  "high": {
+   "centre": [
+    90.0,
+    94.67
+   ],
+   "d": 15.3,
+   "label": "HIGH"
+  },
+  "squeeze": {
+   "centre": [
+    15.33,
+    123.0
+   ],
+   "d": 16.0,
+   "label": "SQUEEZE"
+  },
+  "attack": {
+   "centre": [
+    45.17,
+    123.0
+   ],
+   "d": 16.0,
+   "label": "ATTACK"
+  },
+  "blend": {
+   "centre": [
+    75.0,
+    123.0
+   ],
+   "d": 16.0,
+   "label": "BLEND"
+  },
+  "level": {
+   "centre": [
+    104.83,
+    123.0
+   ],
+   "d": 16.0,
+   "label": "LEVEL"
+  }
+ },
+ "footswitches": {
+  "engage": {
+   "centre": [
+    25.0,
+    171.33
+   ],
+   "d": 16.0
+  },
+  "boost": {
+   "centre": [
+    95.0,
+    171.33
+   ],
+   "d": 16.0
+  }
+ },
+ "leds": {
+  "engage": {
+   "centre": [
+    43.0,
+    171.33
+   ],
+   "colour": "#ff3b30"
+  },
+  "boost": {
+   "centre": [
+    77.0,
+    171.33
+   ],
+   "colour": "#3d8bff"
+  }
+ },
+ "face_bg": [
+  0,
+  0,
+  120,
+  188
+ ]
+}
