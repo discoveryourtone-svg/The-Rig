@@ -86,6 +86,10 @@ juce_add_plugin(TheRig
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    # The standalone app opens the audio input (your guitar). macOS kills an app
+    # that does this without a microphone permission string, so it bounces and quits.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "The Rig listens to your guitar through the audio input."
     VST3_CATEGORIES Fx Amp
     AU_MAIN_TYPE kAudioUnitType_Effect
     ICON_BIG Resources/blocks/engine/AppIcon.png
