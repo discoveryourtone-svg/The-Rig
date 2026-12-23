@@ -2,19 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "RigProcessor.h"
-
-namespace RigUI
-{
-    const juce::Colour bg       { 0xff0b0c0f };
-    const juce::Colour panel    { 0xff15181c };
-    const juce::Colour panel2   { 0xff1b1e23 };
-    const juce::Colour line     { 0xff272b31 };
-    const juce::Colour text     { 0xffe9edf0 };
-    const juce::Colour dim      { 0xff8d959e };
-    const juce::Colour dim2     { 0xff5c636c };
-    const juce::Colour azure    { 0xff329dd2 };
-    juce::Font font (float size, bool bold = false, float tracking = 0.0f);
-}
+#include "RigUI.h"
 
 class RigLook : public juce::LookAndFeel_V4
 {
@@ -109,6 +97,7 @@ public:
     void showPage (int page);   // -1 = the whole rig, else a block
     void showTuner (bool);
     int  getPage() const { return page; }
+    juce::Component* getScreen (int b) const { return blockEditors[(size_t) b].get(); }
 
     static constexpr int baseWidth = 1280, baseHeight = 800;
     static constexpr int headerH = 56, chainH = 84, footerH = 50;
@@ -124,10 +113,10 @@ private:
     juce::Component content;   // laid out at base size, scaled to the window
     juce::OwnedArray<ChainTile> tiles;
     RigOverview overview;
-    std::array<std::unique_ptr<juce::AudioProcessorEditor>, RigProcessor::numBlocks> blockEditors;
+    std::unique_ptr<juce::Component> makeScreen (int block);
+    std::array<std::unique_ptr<juce::Component>, RigProcessor::numBlocks> blockEditors;
     juce::Image cab2, cab4;
     AmpStage ampStage { proc };
-    std::array<juce::Point<int>, RigProcessor::numBlocks> nativeSize {};
     std::unique_ptr<TunerView> tuner;
     juce::TextButton tunerButton { "TUNER" };
     juce::Slider inKnob, gateKnob, outKnob;

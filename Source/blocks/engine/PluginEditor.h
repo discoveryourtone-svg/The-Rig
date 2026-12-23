@@ -15,6 +15,7 @@ public:
     void setModeName (const juce::String& m) { if (m != modeName) { modeName = m; repaint(); } }
     void advance (float dt);
     void paint (juce::Graphics&) override;
+    float reading() const { return value; }      // -33..33, for The Rig's own dial
 
 private:
     float target = -30.0f, value = -30.0f, velocity = 0.0f;

@@ -274,6 +274,7 @@ void RallyScreen::step (float dt, double now)
     }
     if (! everServed && on)
     {
+        g.setColour (kTube); g.fillRect (W / 2.0f - 70.0f, H / 2.0f + 38.0f, 140.0f, 20.0f);
         g.setColour (kPhosphor.withAlpha (0.8f));
         g.setFont (Dyt::font (11.0f, true, 0.12f));
         g.drawText ("PLAY A NOTE TO SERVE", Rectangle<float> (0.0f, H / 2.0f + 40.0f, W, 16.0f), Justification::centred);

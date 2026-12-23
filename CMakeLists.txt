@@ -43,16 +43,18 @@ juce_add_binary_data(HypnotistAssets HEADER_NAME HypnotistAssets.h NAMESPACE Hyp
 juce_add_binary_data(AlchemistAssets HEADER_NAME AlchemistAssets.h NAMESPACE AlchemistAssets SOURCES
     ${B}/alchemist/Jost-400.ttf ${B}/alchemist/Jost-600.ttf ${B}/alchemist/art/pedal_bg.png ${B}/alchemist/art/ptr-TIME.png
     ${B}/alchemist/art/ptr-SPACE.png ${B}/alchemist/art/toggle-lever.png ${B}/alchemist/art/needle.png ${B}/alchemist/art/fs-ON.png)
+file(GLOB GEAR_ART CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/rig/gear/*.png")
 juce_add_binary_data(RigAssets       HEADER_NAME RigAssets.h       NAMESPACE RigAssets       SOURCES
     Resources/rig/Jost-400.ttf Resources/rig/Jost-600.ttf
     Resources/rig/pedal_sculptor.png Resources/rig/pedal_engine.png Resources/rig/pedal_hypnotist.png Resources/rig/pedal_alchemist.png
-    Resources/rig/amp_head.png Resources/rig/cab_2x12.png Resources/rig/cab_4x12.png Resources/rig/ph_surround.png)
+    Resources/rig/amp_head.png Resources/rig/cab_2x12.png Resources/rig/cab_4x12.png Resources/rig/ph_surround.png ${GEAR_ART})
 
 set(RIG_ASSETS SculptorAssets EngineAssets PowerhouseAssets CabinetAssets HypnotistAssets AlchemistAssets RigAssets)
 
 set(RIG_SOURCES
     Source/rig/RigProcessor.cpp
     Source/rig/RigEditor.cpp
+    Source/rig/Gear.cpp
     Source/wrap/WrapSculptor.cpp
     Source/wrap/WrapEngine.cpp
     Source/wrap/WrapPowerhouse.cpp

@@ -1,5 +1,6 @@
 #include "RigEditor.h"
 #include "RigAssets.h"
+#include "Blocks.h"
 
 using namespace juce;
 
@@ -116,6 +117,8 @@ void ChainTile::paint (Graphics& g)
     }
     else if (thumb.isValid())
     {
+        if (block == RigProcessor::cabinet)   // the cab you picked
+            thumb = proc.selectedCab() == 2 ? rigImage (RigAssets::cab_4x12_png, RigAssets::cab_4x12_pngSize) : rigImage (RigAssets::cab_2x12_png, RigAssets::cab_2x12_pngSize);
         g.setOpacity (1.0f);
         g.drawImage (thumb, th, RectanglePlacement::centred);
     }
@@ -154,13 +157,11 @@ void RigOverview::resized()
     const float m = 40.0f;
     const float xs[4] = { m, m + pw + gap, W - m - 2 * pw - gap, W - m - pw };
     for (int i = 0; i < 4; ++i) rPedal[i] = { xs[i], floorY - ph, pw, ph };
-    const float cabW = W - 2 * (xs[1] + pw) - 30.0f;
+    // the amp on its cab: as big as fits between the pedals
     const bool four = proc.selectedCab() == 2;
-    const Image& cab = four ? cab4 : cab2;
-    float cw = jmin (cabW, four ? 330.0f : 420.0f), ch = cw * cab.getHeight() / (float) cab.getWidth();
-    rCab = { W * 0.5f - cw * 0.5f, floorY - 50.0f - ch, cw, ch };
-    const float hw = jmin (cw * (four ? 0.98f : 0.70f), 330.0f), hh = hw * head.getHeight() / (float) head.getWidth();
-    rHead = { W * 0.5f - hw * 0.5f, rCab.getY() - hh * 0.985f, hw, hh };
+    const float room = W - 2 * (xs[1] + pw) - 30.0f, cabFloor = floorY - 34.0f;
+    const AmpStack st (four, jmin (room / AmpStack::cabW (four), (cabFloor - 14.0f) / AmpStack::totalH (four)), W * 0.5f, cabFloor);
+    rCab = st.cab; rHead = st.head;
 }
 
 int RigOverview::hitTestBlock (Point<float> p) const
@@ -219,7 +220,9 @@ void RigOverview::paint (Graphics& g)
     const bool four = proc.selectedCab() == 2;
     shadowed (four ? cab4 : cab2, rCab, hover == RigProcessor::cabinet);
     if (! proc.isBlockOn (RigProcessor::cabinet)) { g.setColour (Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (rCab, 18.0f); }
-    shadowed (head, rHead, hover == RigProcessor::powerhouse);
+    AmpStack (four, rCab.getWidth() / AmpStack::cabW (four), rCab.getCentreX(), rCab.getBottom()).contactShadow (g);
+    if (hover == RigProcessor::powerhouse) { g.setColour (azure.withAlpha (0.25f)); g.fillRoundedRectangle (rHead.expanded (6.0f), 14.0f); }
+    g.setOpacity (1.0f); g.drawImage (head, rHead, RectanglePlacement::stretchToFit);
     const int pedalBlock[4] = { RigProcessor::sculptor, RigProcessor::engine, RigProcessor::hypnotist, RigProcessor::alchemist };
     for (int i = 0; i < 4; ++i)
     {
@@ -352,14 +355,12 @@ void AmpStage::paint (Graphics& g)
     // then stand the chosen cab under the head's feet
     const bool four = proc.selectedCab() == 2;
     const Image& cab = four ? cab4 : cab2;
-    const float sx = a.getWidth() / 1208.0f;
-    const float bodyW = 1119.5f * sx, bodyBottom = a.getY() + 575.0f * a.getHeight() / 624.0f;
-    const float cw = bodyW * (four ? 1.04f : 1.50f), ch = cw * (float) cab.getHeight() / (float) cab.getWidth();
-    auto rc = Rectangle<float> (cw, ch).withCentre ({ a.getX() + (44.0f + 1119.5f * 0.5f) * sx, bodyBottom - 2.0f + ch * 0.5f });
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.fillEllipse (rc.getX() + cw * 0.08f, rc.getY() - 6.0f, cw * 0.84f, 14.0f);
+    const float k = a.getWidth() / 1208.0f, scale = 1119.5f * k / AmpStack::headW;      // the head is 1119.5 of the screen's 1208
+    const AmpStack s (four, scale, a.getX() + (44.0f + 1119.5f * 0.5f) * k, a.getY() + 574.0f * k - 1.0f + AmpStack::cabH (four) * scale);
+    const auto rc = s.cab;
     g.setOpacity (1.0f);
     g.drawImage (cab, rc, RectanglePlacement::stretchToFit);
+    s.contactShadow (g);
     if (! proc.isBlockOn (RigProcessor::cabinet)) { g.setColour (Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (rc, 20.0f); }
 }
 
@@ -431,6 +432,24 @@ String RigEditor::tipFor (int p) const
     }
 }
 
+std::unique_ptr<Component> RigEditor::makeScreen (int b)
+{
+    auto& block = proc.getBlock (b);
+    switch (b)
+    {
+        case RigProcessor::sculptor:  return rig_sculptor::makePage (block);
+        case RigProcessor::engine:    return rig_engine::makePage (block);
+        case RigProcessor::cabinet:   return rig_cabinet::makePage (block);
+        case RigProcessor::hypnotist: return rig_hypnotist::makePage (block);
+        case RigProcessor::alchemist: return rig_alchemist::makePage (block);
+        default: break;
+    }
+    // The Powerhouse brings its own screen
+    std::unique_ptr<AudioProcessorEditor> e (block.createEditorIfNeeded());
+    if (e != nullptr) e->setResizable (false, false);
+    return e;
+}
+
 void RigEditor::showPage (int p)
 {
     page = p;
@@ -440,8 +459,8 @@ void RigEditor::showPage (int p)
     {
         if (b == p && blockEditors[(size_t) b] == nullptr)
         {
-            blockEditors[(size_t) b].reset (proc.getBlock (b).createEditorIfNeeded());
-            if (auto* e = blockEditors[(size_t) b].get()) { e->setResizable (false, false); content.addChildComponent (e); }
+            blockEditors[(size_t) b] = makeScreen (b);
+            if (auto* e = blockEditors[(size_t) b].get()) content.addChildComponent (e);
         }
         if (auto* e = blockEditors[(size_t) b].get()) e->setVisible (b == p);
     }
@@ -499,24 +518,16 @@ void RigEditor::layoutStage()
     {
         auto* e = blockEditors[(size_t) b].get();
         if (e == nullptr || ! e->isVisible()) continue;
-        // keep each pedal's own shape; fit it to the stage
-        if (nativeSize[(size_t) b].x == 0) nativeSize[(size_t) b] = { e->getWidth(), e->getHeight() };
-        const float aspect = (float) nativeSize[(size_t) b].x / (float) nativeSize[(size_t) b].y;
-        auto area = st.reduced (24, 14).toFloat();
         if (b == RigProcessor::powerhouse)   // the head sits on its cab; the cab runs off the bottom of the stage
         {
-            const bool four = proc.selectedCab() == 2;
-            const float bodyFrac = 1119.5f / 1208.0f, ratio = four ? 1.04f : 1.50f;
-            const float w = jmin ((area.getWidth() - 40.0f) / (ratio * bodyFrac), (area.getHeight() - 110.0f) * aspect);
-            e->setBounds (Rectangle<float> (w, w / aspect).withCentre ({ area.getCentreX(), area.getY() + w / aspect * 0.5f }).toNearestInt());
+            const float w = 580.0f * 1208.0f / 1119.5f, h = w * 624.0f / 1208.0f;          // body 580 wide: room to see the cab under it
+            e->setBounds (Rectangle<float> (w, h).withPosition ((float) st.getCentreX() - (44.0f + 1119.5f * 0.5f) * w / 1208.0f, (float) st.getY() + 18.0f - 25.0f * w / 1208.0f).toNearestInt());
             ampStage.setBounds (st);
             ampStage.stage = st.withZeroOrigin();
             ampStage.amp = e->getBounds() - st.getPosition();
             continue;
         }
-        float h = area.getHeight(), w = h * aspect;
-        if (w > area.getWidth()) { w = area.getWidth(); h = w / aspect; }
-        e->setBounds (Rectangle<float> (w, h).withCentre (area.getCentre()).toNearestInt());
+        e->setBounds (st);   // the gear pages fill the stage
     }
 }
 

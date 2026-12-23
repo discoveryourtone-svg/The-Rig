@@ -2,6 +2,7 @@
 #include "../rig/RigCommon.h"
 #include "CabinetAssets.h"
 #include "../rig/Blocks.h"
+#include "../rig/Gear.h"
 
 namespace rig_cabinet
 {
@@ -11,6 +12,8 @@ namespace rig_cabinet
 #include "../blocks/cabinet/CabLibrary.cpp"
 #include "../blocks/cabinet/ResponseModel.cpp"
 #include "../blocks/cabinet/DytLookAndFeel.cpp"
+
+#include "../pages/CabinetPage.cpp"
 
 std::unique_ptr<juce::AudioProcessor> make() { return std::make_unique<CabinetProcessor>(); }
 }

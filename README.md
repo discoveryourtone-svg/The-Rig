@@ -17,7 +17,8 @@ More pages: [The Powerhouse on its cab](docs/4-powerhouse.jpg) · [The Cabinet](
 
 - **Chain strip** across the top: one tile per piece of gear, in signal order. A blue dot means it's on. Click a tile to open that piece.
 - **RIG page**: the whole rig on one stage. Pedals that go before the amp sit on the left, pedals that go after it sit on the right, and the amp head sits on its cab in the middle. Click any piece to open it.
-- **Each piece's own screen**: the same screen as the standalone plugin, so everything a player learns carries over.
+- **Each pedal's page**: the pedal itself, lit on a dark stage, with every knob, switch and screen live. Starter tones sit on the left. On the right, a panel says in plain English what you're touching.
+- **The Cabinet page**: pick the 2x12, the 4x12 or your own IR, pick a mic, then drag it across the speaker.
 - **The Powerhouse page**: the amp head sits on whichever cab The Cabinet is set to, the 2x12 or the 4x12.
 - **Tuner**: the TUNER button opens a full tuner with the six strings, the note, and a row of lights from −50 to +50 cents. It mutes the output while you tune (you can switch that off), and you can set A anywhere from 430 to 450 Hz. A small tuner also sits in the footer the whole time.
 - **Footer**: input level and meter, noise gate, a plain-English tip for whichever page is open, the mini tuner, and output level and meter.
