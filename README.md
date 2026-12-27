@@ -28,7 +28,7 @@ More pages: [The Powerhouse on its cab](docs/4-powerhouse.jpg) · [The Cabinet](
 
 - Every piece is the real code from its own repo, built into The Rig unchanged apart from the small changes listed below.
 - **The amp's CABINET switch controls the cab.** The Powerhouse's own built-in speaker sim is switched off inside The Rig, so The Cabinet does that job and there's only ever one cab in the chain.
-- A **safety limiter** sits on the output at −0.5 dB, so nothing leaves The Rig above full scale, even with the delay feeding back hard.
+- A **safety limiter** sits on the output, so nothing leaves The Rig above full scale, even with the delay feeding back hard. It also shapes the sound: it adds about 4 dB of level all the time and gently squeezes anything louder than about −10 dB.
 - The **noise gate** sits before everything. It's off by default.
 
 ### Changes made to each piece inside The Rig
@@ -36,9 +36,10 @@ More pages: [The Powerhouse on its cab](docs/4-powerhouse.jpg) · [The Cabinet](
 | Piece | Change |
 |---|---|
 | All | Pictures and fonts sit in each piece's own section, so nothing clashes. Their own licence prompts and demo pauses are switched off: The Rig is one product. |
-| The Engine | The face reads **THE ENGINE.** |
-| The Powerhouse | Its built-in speaker sim is off; The Cabinet does that job. |
-| The Cabinet | Shows only the **2x12**, the **4x12** and **Your own IR**. |
+| The Engine | The face reads **THE ENGINE.** DRIVE changes level smoothly, with no small steps. |
+| The Powerhouse | Its built-in speaker sim is off; The Cabinet does that job. VOLUME turns without steps, and the low end is the same at every sample rate. |
+| The Cabinet | Shows only the **2x12**, the **4x12** and **Your own IR**. Changing cab never makes the audio wait for memory, and switching it on starts clean. |
+| The Alchemist | The reverb no longer ticks every 3 seconds or so. Switching it off leaves no click in the echoes. A tapped tempo saves and loads properly. |
 
 ## What was checked
 
@@ -64,6 +65,8 @@ Then the whole rig was tested together (`Tests/RenderMain.cpp`):
 - the VST3 passes **pluginval at strictness level 5** (the standard plugin stress test)
 
 To run those checks yourself, add `-DRIG_BUILD_TESTS=ON` when you configure, build the `RigRender` target, and run it with a folder name. It saves a picture of every page into that folder.
+
+A second tool, `RigChecks` (`Tests/ChecksMain.cpp`), checks the sound: clicks, ticks, memory use while playing, oversized audio blocks, bad input, sample rates from 44.1 to 192 kHz, saving, and the DAW's bypass. It needs no screen. Run it with no arguments.
 
 ## Build it
 

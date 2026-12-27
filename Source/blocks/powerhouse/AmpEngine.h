@@ -47,16 +47,17 @@ public:
     static float outputTrimDb (float volume) noexcept;
 
 private:
+    // Double precision: the low filters run at up to 768 kHz, where floats are too coarse to hold their tuning.
     struct Biquad
     {
-        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-        float z1 = 0, z2 = 0;
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+        double z1 = 0, z2 = 0;
         inline float tick (float x) noexcept
         {
-            const float y = b0 * x + z1;
+            const double y = b0 * x + z1;
             z1 = b1 * x - a1 * y + z2;
             z2 = b2 * x - a2 * y;
-            return y;
+            return (float) y;
         }
         void reset() noexcept { z1 = z2 = 0; }
         void copyCoeffs (const Biquad& o) noexcept { b0 = o.b0; b1 = o.b1; b2 = o.b2; a1 = o.a1; a2 = o.a2; }

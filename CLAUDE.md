@@ -21,12 +21,16 @@ cmake --build build --target RigRender -j4
 RigRender saves a picture of every page and clicks or drags nearly every control. It must end with ALL PASS. Look at the pictures too.
 Not covered: TAP, the drop-down menus, loading an IR file.
 
+RigChecks (same option, `--target RigChecks`, no screen needed) checks the sound. It must also end with ALL PASS. `RigChecks speed` prints processor use. Run both after any change to `Source/blocks` or `Source/rig/RigProcessor.*`.
+
 ## State of this work
 - The new pedal, Cabinet and amp screens are finished but NOT committed or pushed. The branch base is `29741ff` on `main`.
 - Passed on Linux: RigRender, pluginval strictness 5, the standalone app opening. Not yet run on a Mac or in Logic.
 
 ## Known open points
 - Pedal knobs can't be automated from the DAW, there are no whole-rig presets, and the Mac build is unsigned.
+- The Rig's output limiter (JUCE's) adds about 4.25 dB all the time and squeezes above -10 dB, so it is part of the sound. Kyle hasn't decided whether to keep that.
+- The fixes to the Engine, Powerhouse, Cabinet and Alchemist sound code are only in this repo, not yet in each pedal's own repo.
 - The Alchemist can get very loud at extreme settings; The Rig's limiter catches it.
 - On the Powerhouse page the 4x12's wave is below the bottom of the screen.
 - The amp's shadow on top of the cab is a little hard-edged.

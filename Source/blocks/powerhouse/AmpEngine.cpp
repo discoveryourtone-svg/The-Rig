@@ -16,8 +16,8 @@ namespace
     inline float preStage (float x) noexcept
     {
         constexpr float bias = 0.15f;
-        static const float t0 = std::tanh (bias);
-        static const float norm = 1.0f / (1.0f - t0 * t0);
+        constexpr float t0 = 0.148885034f;   // tanh (bias)
+        constexpr float norm = 1.0f / (1.0f - t0 * t0);
         return (std::tanh (x + bias) - t0) * norm;
     }
 
@@ -86,8 +86,8 @@ AmpEngine::Biquad AmpEngine::design (Shape s, double fs, double f, double q, dou
     }
 
     Biquad b;
-    b.b0 = (float) (b0 / a0); b.b1 = (float) (b1 / a0); b.b2 = (float) (b2 / a0);
-    b.a1 = (float) (a1 / a0); b.a2 = (float) (a2 / a0);
+    b.b0 = b0 / a0; b.b1 = b1 / a0; b.b2 = b2 / a0;
+    b.a1 = a1 / a0; b.a2 = a2 / a0;
     return b;
 }
 
@@ -190,12 +190,16 @@ void AmpEngine::process (juce::AudioBuffer<float>& buffer)
     volSmoothed.setTargetValue (volTarget);
     cabMix.setTargetValue (cabTarget);
 
-    // Per-block gains (volume is smoothed per block: smooth enough for a knob).
-    const float vol = volSmoothed.skip (n);
-    const float pre = dbToGain (preGainDb (vol));
-    const float powerDrive = dbToGain (juce::jmax (0.0f, vol - 6.0f) * 2.0f);
-    const float sagAmount = 0.10f + 0.25f * (vol - 1.0f) / 10.0f;
-    const float trim = dbToGain (outputTrimDb (vol));
+    // Gains at the start and end of the block; in between they glide, so turning VOLUME never steps.
+    struct Gains { float pre, powerDrive, sag, trim; };
+    auto gainsFor = [] (float vol) -> Gains
+    {
+        return { dbToGain (preGainDb (vol)), dbToGain (juce::jmax (0.0f, vol - 6.0f) * 2.0f),
+                 0.10f + 0.25f * (vol - 1.0f) / 10.0f, dbToGain (outputTrimDb (vol)) };
+    };
+    const bool volMoving = volSmoothed.isSmoothing();
+    const Gains g0 = gainsFor (volSmoothed.getCurrentValue());
+    const Gains g1 = volMoving ? gainsFor (volSmoothed.skip (n)) : g0;
 
     // 1. Input high-pass (DC / rumble)
     for (int ch = 0; ch < numCh; ++ch)
@@ -215,6 +219,11 @@ void AmpEngine::process (juce::AudioBuffer<float>& buffer)
         auto& c = channels[(size_t) ch];
         for (int i = 0; i < osN; ++i)
         {
+            const float t = volMoving ? (float) (i + 1) / (float) osN : 0.0f;
+            const float pre = g0.pre + (g1.pre - g0.pre) * t;
+            const float powerDrive = g0.powerDrive + (g1.powerDrive - g0.powerDrive) * t;
+            const float sagAmount = g0.sag + (g1.sag - g0.sag) * t;
+
             float x = c.preHp.tick (d[i]) * pre;
             x = preStage (x);
             x = c.interLp.tick (x);
@@ -230,6 +239,7 @@ void AmpEngine::process (juce::AudioBuffer<float>& buffer)
     oversampler->processSamplesDown (block);
 
     // 3. Tone stack, cabinet, output
+    const bool cabInUse = cabMix.isSmoothing() || cabMix.getTargetValue() > 0.0f;   // never, inside The Rig
     double sumSq = 0.0;
     for (int ch = 0; ch < numCh; ++ch)
     {
@@ -239,11 +249,14 @@ void AmpEngine::process (juce::AudioBuffer<float>& buffer)
         for (int i = 0; i < n; ++i)
         {
             float x = c.treb.tick (c.mid.tick (c.bass.tick (d[i])));
-            float cabbed = x;
-            for (auto& b : c.cab) cabbed = b.tick (cabbed);
-            cabbed *= cabMakeup;
-            const float m = mix.getNextValue();
-            x = (x + (cabbed - x) * m) * trim;
+            if (cabInUse)
+            {
+                float cabbed = x;
+                for (auto& b : c.cab) cabbed = b.tick (cabbed);
+                cabbed *= cabMakeup;
+                x += (cabbed - x) * mix.getNextValue();
+            }
+            x *= g0.trim + (g1.trim - g0.trim) * (volMoving ? (float) (i + 1) / (float) n : 0.0f);
             x = std::tanh (x);   // gentle safety ceiling
             d[i] = x;
             sumSq += (double) x * x;

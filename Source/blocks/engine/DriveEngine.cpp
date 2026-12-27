@@ -241,11 +241,12 @@ void DriveEngine::process (juce::AudioBuffer<float>& buffer)
     oversampler->processSamplesDown (block);
 
     // ── Tone + level at base rate ───────────────────────────────────────────
-    const float trim = modeTrim (driveEnd);
+    const float trimStart = modeTrim (driveStart), trimEnd = modeTrim (driveEnd);   // moves with the drive, no steps
     for (int i = 0; i < numSamples; ++i)
     {
         const float t = toneSmoothed.getNextValue();
-        const float out = outGainSmoothed.getNextValue() * modeFade.getNextValue() * trim;
+        const float out = outGainSmoothed.getNextValue() * modeFade.getNextValue()
+                          * (trimStart + (trimEnd - trimStart) * ((float) (i + 1) / (float) numSamples));
 
         // 500 Hz (dark) .. 12 kHz (bright), recomputed only when it moves.
         const float cutoff = 500.0f * std::pow (24.0f, t);

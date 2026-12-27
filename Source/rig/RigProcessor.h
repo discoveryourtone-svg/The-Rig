@@ -25,7 +25,7 @@ namespace RigID
     inline constexpr const char* reference = "reference";
 }
 
-class RigProcessor : public juce::AudioProcessor
+class RigProcessor : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener
 {
 public:
     enum Block { sculptor = 0, engine, powerhouse, cabinet, hypnotist, alchemist, numBlocks };
@@ -39,7 +39,9 @@ public:
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -47,7 +49,7 @@ public:
     const juce::String getName() const override { return "The Rig"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 8.0; }   // the cathedral reverb
+    double getTailLengthSeconds() const override { return 12.0; }   // long echoes into the cathedral reverb, as The Alchemist reports
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -66,15 +68,28 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     Tuner tuner;
     std::atomic<bool> tunerOpen { false };
+    std::atomic<bool> pedalMoved { false };   // a setting on one of the pieces changed: the editor passes it on to the DAW
     std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f };   // peak, linear, for the meters
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     juce::AudioProcessorParameter* findParam (int block, const juce::String& id) const;
-    float paramValue (int block, const juce::String& id, float fallback) const;
+    float paramValue (int block, const juce::String& id, float fallback) const;   // not for the audio thread
+    void processChunk (juce::AudioBuffer<float>&, juce::MidiBuffer&);      // at most maxBlock samples
+    void takeInput (const juce::AudioBuffer<float>&);                      // guitar into `work`, as clean stereo
+    void sendOutput (juce::AudioBuffer<float>& from, juce::AudioBuffer<float>& to) const;
+    template <typename Fn> void inChunks (juce::AudioBuffer<float>&, Fn&&);
+    void parameterValueChanged (int, float) override { if (! loading.load()) pedalMoved.store (true); }
+    void parameterGestureChanged (int, bool) override {}
 
     std::array<std::unique_ptr<juce::AudioProcessor>, numBlocks> blocks;
-    juce::AudioBuffer<float> work;
+    juce::AudioBuffer<float> work, noCab;
+    int maxBlock = 512;
+    juce::SmoothedValue<float> cabMix, muteGain;      // short fades, so these switches don't click
+    int cabWarm = 0;                                  // samples the cab has run since it was switched on
+    juce::AudioProcessorParameter* cabSwitch = nullptr;
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> bypassDelay { 1 };
+    std::atomic<bool> loading { false };
     juce::dsp::Limiter<float> limiter;
     juce::SmoothedValue<float> inGain, outGain;
     float gateEnv = 0.0f, gateGain = 1.0f, gateAtt = 0.0f, gateRel = 0.0f, meterFall = 0.0f;

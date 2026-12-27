@@ -533,6 +533,9 @@ void RigEditor::layoutStage()
 
 void RigEditor::timerCallback()
 {
+    // The pieces' knobs aren't DAW parameters, so tell the DAW the project has something new to save.
+    if (proc.pedalMoved.exchange (false))
+        proc.updateHostDisplay (AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
     inShown = jmax (proc.inLevel.load(), inShown * 0.85f);
     outShown = jmax (proc.outLevel.load(), outShown * 0.85f);
     mini = proc.tuner.read (proc.apvts.getRawParameterValue (RigID::reference)->load());
