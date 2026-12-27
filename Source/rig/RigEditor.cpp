@@ -388,6 +388,10 @@ RigEditor::RigEditor (RigProcessor& p) : AudioProcessorEditor (p), proc (p), ove
     tunerButton.setClickingTogglesState (true);
     tunerButton.onClick = [this] { showTuner (tunerButton.getToggleState()); };
     content.addAndMakeVisible (tunerButton);
+    limiterButton.onClick = [this] { proc.limiterMode.store ((proc.limiterMode.load() + 1) % RigProcessor::numLimiterModes); showLimiter(); };
+    limiterButton.setTooltip ("Test build: click to compare limiters");
+    content.addAndMakeVisible (limiterButton);
+    showLimiter();
 
     auto knob = [this] (Slider& s, const char* id, std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>& att)
     {
@@ -471,6 +475,14 @@ void RigEditor::showPage (int p)
     repaint();
 }
 
+void RigEditor::showLimiter()
+{
+    const char* names[] = { "LIMITER: CURRENT", "CLEAN: SAME VOLUME", "CLEAN: MORE ROOM" };
+    const int m = proc.limiterMode.load();
+    limiterButton.setButtonText (names[m]);
+    limiterButton.setToggleState (m != RigProcessor::limiterCurrent, dontSendNotification);
+}
+
 void RigEditor::showTuner (bool on)
 {
     tunerButton.setToggleState (on, dontSendNotification);
@@ -502,6 +514,7 @@ void RigEditor::resized()
         x += w + gap;
     }
     tunerButton.setBounds (baseWidth - 24 - 110, 10, 110, 36);
+    limiterButton.setBounds (baseWidth - 24 - 110 - 12 - 230, 10, 230, 36);
     const int fy = baseHeight - footerH + 9;
     inKnob.setBounds (190, fy, 32, 32);
     gateKnob.setBounds (300, fy, 32, 32);

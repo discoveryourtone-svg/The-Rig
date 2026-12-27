@@ -241,6 +241,44 @@ static void checkEcho()
     check (after < jmax (0.003f, steady * 4.0f), "switching the Alchemist off leaves clean echoes (corner " + String (dB (after), 1) + " dB, steady " + String (dB (steady), 1) + " dB)");
 }
 
+static void checkLimiters()
+{
+    auto modeRig = [] (int m) { auto r = std::make_unique<R>(); r->limiterMode.store (m); r->setRateAndBufferSizeDetails (kSr, 256); r->prepareToPlay (kSr, 256); return r; };
+    {   // everything off, normal level: MORE ROOM must only turn it down, nothing else
+        auto r = modeRig (R::limiterMoreRoom); allOff (*r); auto in = sine (110, kSr, 0.5f); auto v = run (*r, kSr, 256, 2.0, in); const int lat = r->getLatencySamples();
+        float worst = 0; for (size_t i = v.size() / 2; i < v.size(); ++i) worst = jmax (worst, std::abs (v[i] - Decibels::decibelsToGain (R::moreRoomDb) * in ((int) i - lat)));
+        check (worst < 1.0e-4f, "MORE ROOM only changes the volume, and in time (difference " + String (dB (worst), 1) + " dB)");
+    }
+    for (int m : { (int) R::limiterSameVolume, (int) R::limiterMoreRoom })
+    {   // very loud bursts and noise, straight into the limiter
+        CleanLimiter c; c.prepare (kSr); Random rng (3); float peak = 0; std::vector<float> l (256), q (256);
+        for (int k = 0; k < 800; ++k)
+        {
+            const float a = (k / 40) % 3 == 0 ? 8.0f : (k / 40) % 3 == 1 ? 0.3f : 2.0f;
+            for (int i = 0; i < 256; ++i) { l[(size_t) i] = a * (rng.nextFloat() * 2 - 1); q[(size_t) i] = a * ((k * 256 + i) % 400 < 200 ? 1.0f : -1.0f); }
+            c.process (l.data(), q.data(), 256, Decibels::decibelsToGain (m == R::limiterSameVolume ? R::sameVolumeDb : R::moreRoomDb));
+            for (int i = 0; i < 256; ++i) peak = jmax (peak, std::abs (l[(size_t) i]), std::abs (q[(size_t) i]));
+        }
+        check (dB (peak) <= -0.499f, String (m == R::limiterSameVolume ? "SAME VOLUME" : "MORE ROOM") + " never passes -0.5 dB (peak " + String (dB (peak), 2) + " dB)");
+    }
+    {   // the button, while a quiet note rings
+        auto r = modeRig (0); allOff (*r); auto v = run (*r, kSr, 256, 4.0, sine (110, kSr, 0.05f), [&] (int k) { if (k > 200 && k % 50 == 0) r->limiterMode.store ((k / 50) % 3); });
+        const float c = corner (v, 200 * 256, v.size()); check (c < 3.0e-4f, "the LIMITER button doesn't click (sharpest corner " + String (dB (c), 1) + " dB)");
+    }
+    // how the three compare on the same playing, soft and hard, at the default settings
+    for (float level : { 0.03f, 0.2f, 0.6f })
+    {
+        std::cout << "  playing at " << String (dB (level), 0) << " dB:";
+        for (int m = 0; m < 3; ++m)
+        {
+            auto r = modeRig (m); auto v = run (*r, kSr, 256, 8.0, [level] (int i) { const float n[] = { 82.4f, 110.0f, 146.8f, 98.0f }; const float t = (float) (i % 24000) / 48000.0f, f = n[(i / 24000) % 4]; return level * std::exp (-t * 4) * (std::sin (6.2831853f * f * t) + 0.5f * std::sin (12.566371f * f * t)); }, {}, true);
+            float pk = 0; int hot = 0; for (float x : v) { pk = jmax (pk, std::abs (x)); if (std::abs (x) >= (m == 0 ? 0.9999f : 0.944f)) ++hot; }
+            std::cout << "  " << (m == 0 ? "current" : m == 1 ? "same volume" : "more room") << " " << String (dB (rms (v, v.size() / 4, v.size())), 1) << " (peak " << String (dB (pk), 1) << ", at the ceiling " << String (100.0 * hot / (double) v.size(), 2) << "%)";
+        }
+        std::cout << std::endl;
+    }
+}
+
 static void speed()
 {
     auto time = [] (const std::function<void (R&)>& setup, int bs, int block)
@@ -273,7 +311,7 @@ int main (int argc, char** argv)
     if (only == "speed")  { speed(); return 0; }
     if (only == "sample") { sample (argc > 2 ? argv[2] : "rig.wav"); return 0; }
     const std::pair<const char*, void (*)()> all[] = { { "memory", checkMemory }, { "blocks", checkBigBlocks }, { "clicks", checkClicks }, { "knobs", checkKnobSteps }, { "tick", checkReverbTick },
-        { "rates", checkSampleRates }, { "badinput", checkBadInput }, { "saving", checkSaving }, { "hostbypass", checkHostBypass }, { "echo", checkEcho } };
+        { "rates", checkSampleRates }, { "badinput", checkBadInput }, { "saving", checkSaving }, { "hostbypass", checkHostBypass }, { "echo", checkEcho }, { "limiters", checkLimiters } };
     for (auto& c : all) if (only.isEmpty() || only == c.first) { std::cout << c.first << std::endl; c.second(); }
     std::cout << (fails == 0 ? String ("ALL PASS") : "FAILURES: " + String (fails)) << std::endl;
     return fails ? 1 : 0;

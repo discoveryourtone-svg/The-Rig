@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include "Tuner.h"
+#include "CleanLimiter.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  The Rig: the four DYT pedals, The Powerhouse and The Cabinet in one plugin.
@@ -68,6 +69,12 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     Tuner tuner;
     std::atomic<bool> tunerOpen { false };
+    // Test build: which limiter you hear. Not saved, so it always starts on the current one.
+    // The amp and cab arrive about 4 dB over full scale at the default settings, so a clean limiter
+    // still works hard at the same volume. MORE ROOM turns the rig down first, so it rarely has to.
+    enum LimiterMode { limiterCurrent, limiterSameVolume, limiterMoreRoom, numLimiterModes };
+    static constexpr float sameVolumeDb = -0.5f, moreRoomDb = -4.5f;
+    std::atomic<int> limiterMode { limiterCurrent };
     std::atomic<bool> pedalMoved { false };   // a setting on one of the pieces changed: the editor passes it on to the DAW
     std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f };   // peak, linear, for the meters
 
@@ -91,6 +98,10 @@ private:
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> bypassDelay { 1 };
     std::atomic<bool> loading { false };
     juce::dsp::Limiter<float> limiter;
+    std::array<CleanLimiter, 2> cleanLimiters;                       // same volume, more room
+    std::array<juce::AudioBuffer<float>, 2> cleanWork;
+    std::array<juce::SmoothedValue<float>, numLimiterModes> limiterMix;
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> currentDelay { 1 };   // keeps all three in time
     juce::SmoothedValue<float> inGain, outGain;
     float gateEnv = 0.0f, gateGain = 1.0f, gateAtt = 0.0f, gateRel = 0.0f, meterFall = 0.0f;
     std::atomic<float>* inParam = nullptr; std::atomic<float>* gateParam = nullptr;

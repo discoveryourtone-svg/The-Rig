@@ -119,6 +119,8 @@ private:
     AmpStage ampStage { proc };
     std::unique_ptr<TunerView> tuner;
     juce::TextButton tunerButton { "TUNER" };
+    juce::TextButton limiterButton;   // test build only
+    void showLimiter();
     juce::Slider inKnob, gateKnob, outKnob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inAtt, gateAtt, outAtt;
     int page = -1;

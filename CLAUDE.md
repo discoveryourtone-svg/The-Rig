@@ -37,6 +37,9 @@ RigChecks (same option, `--target RigChecks`, no screen needed) checks the sound
 - Cab and speaker sizes follow published real-world dimensions. The amp head is deliberately compact: 74% of the 2x12's width, as Kyle's original render. See `AmpStack`. Kyle has approved the cabs; don't resize them.
 - The page art's source files (HTML/CSS and Blender scripts) are not in this repo, only the finished images.
 
+## The `limiter-test` branch
+A listening test, not for release: a LIMITER button at the top compares the current limiter with `Source/rig/CleanLimiter.h` at the same volume and turned down 4.5 dB. It adds 1 ms of delay. The button isn't saved with the project. When Kyle picks one, keep that one and remove the button and the other two. Don't merge the branch as it is.
+
 ## Rules
 - Ask Kyle before pushing, publishing, or changing anything outside this folder.
 - Don't add Futura font files (licence). Live text uses Jost.

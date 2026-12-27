@@ -81,6 +81,8 @@ void RigProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         b->prepareToPlay (sampleRate, samplesPerBlock);
         latency += b->getLatencySamples();
     }
+    for (auto& c : cleanLimiters) c.prepare (sampleRate);
+    latency += cleanLimiters[0].latency();   // the clean limiter's 1 ms look-ahead
     setLatencySamples (latency);
 
     work.setSize (2, samplesPerBlock, false, false, true);
@@ -93,6 +95,11 @@ void RigProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     limiter.prepare ({ sampleRate, (uint32) samplesPerBlock, 2 });
     limiter.setThreshold (-0.5f);
     limiter.setRelease (60.0f);
+    for (auto& w : cleanWork) w.setSize (2, samplesPerBlock, false, false, true);
+    for (int m = 0; m < numLimiterModes; ++m) { limiterMix[(size_t) m].reset (sampleRate, 0.02); limiterMix[(size_t) m].setCurrentAndTargetValue (m == limiterMode.load() ? 1.0f : 0.0f); }
+    currentDelay.prepare ({ sampleRate, (uint32) samplesPerBlock, 2 });
+    currentDelay.setMaximumDelayInSamples (cleanLimiters[0].latency() + 1);
+    currentDelay.setDelay ((float) cleanLimiters[0].latency());
     inGain.reset (sampleRate, 0.03);  inGain.setCurrentAndTargetValue (Decibels::decibelsToGain (inParam->load()));
     outGain.reset (sampleRate, 0.03); outGain.setCurrentAndTargetValue (Decibels::decibelsToGain (outParam->load()));
     gateAtt = std::exp (-1.0f / (0.002f * (float) sampleRate));
@@ -259,8 +266,25 @@ void RigProcessor::processChunk (AudioBuffer<float>& buffer, MidiBuffer& midi)
     // 4. Output level, then a safety limiter so nothing leaves the rig past full scale.
     outGain.setTargetValue (Decibels::decibelsToGain (outParam->load()));
     { const float g0 = outGain.getCurrentValue(); const float g1 = outGain.skip (n); chain.applyGainRamp (0, n, g0, g1); }
+    // Test build: all three limiters run all the time, and the button fades between them.
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& w = cleanWork[(size_t) c];
+        for (int ch = 0; ch < 2; ++ch) w.copyFrom (ch, 0, chain, ch, 0, n);
+        cleanLimiters[(size_t) c].process (w.getWritePointer (0), w.getWritePointer (1), n, Decibels::decibelsToGain (c == 0 ? sameVolumeDb : moreRoomDb));
+    }
     dsp::AudioBlock<float> blk (chain);
     limiter.process (dsp::ProcessContextReplacing<float> (blk));
+    for (int m = 0; m < numLimiterModes; ++m) limiterMix[(size_t) m].setTargetValue (m == limiterMode.load() ? 1.0f : 0.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const float a = limiterMix[0].getNextValue(), b = limiterMix[1].getNextValue(), c = limiterMix[2].getNextValue();
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            currentDelay.pushSample (ch, chain.getSample (ch, i));
+            chain.setSample (ch, i, a * currentDelay.popSample (ch) + b * cleanWork[0].getSample (ch, i) + c * cleanWork[1].getSample (ch, i));
+        }
+    }
 
     muteGain.setTargetValue (tunerOpen.load() && muteParam->load() >= 0.5f ? 0.0f : 1.0f);
     if (muteGain.isSmoothing()) muteGain.applyGain (chain, n);
