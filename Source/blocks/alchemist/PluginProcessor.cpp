@@ -304,7 +304,7 @@ void AlchemistProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("program", currentProgram, nullptr);
-    state.setProperty ("tapActive", tapActive.load(), nullptr);
+    state.setProperty ("tapActive", tapActive.load() || tapPending.load(), nullptr);   // pending: loaded, but nothing played yet
     state.setProperty ("tapMs", tapMs.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -320,8 +320,8 @@ void AlchemistProcessor::setStateInformation (const void* data, int sizeInBytes)
             tapMs = (float) tree.getProperty ("tapMs", 375.0f);
             const bool fromTap = tree.getProperty ("tapActive", false);
             apvts.replaceState (tree);
-            if (fromTap)
-                tapPending = true;   // restore a tapped tempo over the knob position
+            tapActive = false;
+            tapPending = fromTap;    // restore a tapped tempo over the knob position
         }
 }
 

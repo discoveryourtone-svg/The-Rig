@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_core/juce_core.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -25,7 +26,7 @@ public:
     {
         sr = sampleRate;
         decim = sr > 60000.0 ? 4 : 2;                    // analyse at ~22–24 kHz
-        ring.assign (kRing, 0.0f);
+        std::fill (ring.begin(), ring.end(), 0.0f);      // same memory throughout: the screen may be reading it
         writePos.store (0);
         acc = 0.0f; accN = 0;
     }
@@ -33,7 +34,6 @@ public:
     // Audio thread: mono guitar in.
     void push (const float* x, int n) noexcept
     {
-        if (ring.empty()) return;
         int w = writePos.load (std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
         {
@@ -47,7 +47,6 @@ public:
     Reading read (float referenceHz)
     {
         Reading r;
-        if (ring.empty()) return r;
         const int w = writePos.load (std::memory_order_acquire);
         for (int i = 0; i < kWin; ++i) buf[(size_t) i] = ring[(size_t) ((w - kWin + i) & (kRing - 1))];
         float peak = 0.0f; for (int i = kWin / 2; i < kWin; ++i) peak = std::max (peak, std::abs (buf[(size_t) i]));
@@ -95,7 +94,7 @@ private:
     static constexpr int kRing = 8192, kWin = 2048;
     double sr = 48000.0;
     int decim = 2;
-    std::vector<float> ring;
+    std::vector<float> ring = std::vector<float> ((size_t) kRing, 0.0f);
     std::atomic<int> writePos { 0 };
     float acc = 0.0f; int accN = 0;
     std::array<float, kWin> buf {};

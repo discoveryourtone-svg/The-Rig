@@ -51,9 +51,14 @@ RigProcessor::RigProcessor()
     outParam  = apvts.getRawParameterValue (RigID::output);
     muteParam = apvts.getRawParameterValue (RigID::tunerMute);
     refParam  = apvts.getRawParameterValue (RigID::reference);
+    cabSwitch = findParam (powerhouse, "cabinet");
+    for (auto& b : blocks) for (auto* p : b->getParameters()) p->addListener (this);
 }
 
-RigProcessor::~RigProcessor() = default;
+RigProcessor::~RigProcessor()
+{
+    for (auto& b : blocks) for (auto* p : b->getParameters()) p->removeListener (this);
+}
 
 bool RigProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -64,6 +69,7 @@ bool RigProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void RigProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    samplesPerBlock = maxBlock = jmax (1, samplesPerBlock);
     int latency = 0;
     for (auto& b : blocks)
     {
@@ -78,6 +84,12 @@ void RigProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     setLatencySamples (latency);
 
     work.setSize (2, samplesPerBlock, false, false, true);
+    noCab.setSize (2, samplesPerBlock, false, false, true);
+    bypassDelay.prepare ({ sampleRate, (uint32) samplesPerBlock, 2 });
+    bypassDelay.setMaximumDelayInSamples (latency + 1);
+    bypassDelay.setDelay ((float) latency);
+    cabMix.reset (sampleRate, 0.02);   cabMix.setCurrentAndTargetValue (cabSwitch->getValue() >= 0.5f ? 1.0f : 0.0f);
+    muteGain.reset (sampleRate, 0.02); muteGain.setCurrentAndTargetValue (tunerOpen.load() && muteParam->load() >= 0.5f ? 0.0f : 1.0f);
     limiter.prepare ({ sampleRate, (uint32) samplesPerBlock, 2 });
     limiter.setThreshold (-0.5f);
     limiter.setRelease (60.0f);
@@ -127,26 +139,81 @@ int RigProcessor::selectedCab() const
     return roundToInt (paramValue (cabinet, "cab", 1.0f));
 }
 
+//==============================================================================
+// Hosts promise a largest block size in prepareToPlay, but some send more. The pedals' memory is
+// sized for the promise, so anything longer is played in pieces.
+template <typename Fn> void RigProcessor::inChunks (AudioBuffer<float>& buffer, Fn&& fn)
+{
+    for (int pos = 0, n = buffer.getNumSamples(); pos < n; pos += maxBlock)
+    {
+        AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), pos, jmin (maxBlock, n - pos));
+        fn (part);
+    }
+}
+
 void RigProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals noDenormals;
-    const int n = buffer.getNumSamples();
-    const int inCh = getTotalNumInputChannels(), outCh = getTotalNumOutputChannels();
-    if (work.getNumSamples() < n) work.setSize (2, n, false, false, true);
+    inChunks (buffer, [&] (AudioBuffer<float>& part) { processChunk (part, midi); });
+}
 
-    // 1. Guitar in, as stereo for the chain (a mono input feeds both sides).
-    inGain.setTargetValue (Decibels::decibelsToGain (inParam->load()));
+void RigProcessor::takeInput (const AudioBuffer<float>& buffer)
+{
+    // A mono input feeds both sides. A broken sample from another plugin (not a number, or absurdly
+    // loud) would get stuck in the filters and echoes for good, so it stops here.
+    const int n = buffer.getNumSamples(), inCh = getTotalNumInputChannels();
     for (int ch = 0; ch < 2; ++ch)
-        work.copyFrom (ch, 0, buffer, jmin (ch, jmax (0, inCh - 1)), 0, n);
+    {
+        const auto* src = buffer.getReadPointer (jmin (ch, jmax (0, inCh - 1)));
+        auto* dst = work.getWritePointer (ch);
+        for (int i = 0; i < n; ++i) dst[i] = std::isfinite (src[i]) ? jlimit (-16.0f, 16.0f, src[i]) : 0.0f;
+    }
+}
+
+void RigProcessor::sendOutput (AudioBuffer<float>& from, AudioBuffer<float>& to) const
+{
+    const int n = to.getNumSamples(), outCh = getTotalNumOutputChannels();
+    if (outCh == 1) { to.copyFrom (0, 0, from, 0, 0, n); to.addFrom (0, 0, from, 1, 0, n); to.applyGain (0, 0, n, 0.5f); }
+    else for (int ch = 0; ch < outCh; ++ch) to.copyFrom (ch, 0, from, jmin (ch, 1), 0, n);
+}
+
+// The DAW's own bypass button: the plain guitar, held back by the rig's latency so it stays in time.
+void RigProcessor::processBlockBypassed (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    inChunks (buffer, [this] (AudioBuffer<float>& part)
+    {
+        takeInput (part);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            auto* d = work.getWritePointer (ch);
+            for (int i = 0; i < part.getNumSamples(); ++i) { bypassDelay.pushSample (ch, d[i]); d[i] = bypassDelay.popSample (ch); }
+        }
+        sendOutput (work, part);
+    });
+}
+
+void RigProcessor::processChunk (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    const int n = buffer.getNumSamples();
+
+    // 1. Guitar in, as stereo for the chain.
+    takeInput (buffer);
+    for (int ch = 0; ch < 2; ++ch)   // keeps the DAW's bypass ready to take over
+    {
+        const auto* d = work.getReadPointer (ch);
+        for (int i = 0; i < n; ++i) { bypassDelay.pushSample (ch, d[i]); bypassDelay.popSample (ch); }
+    }
+    inGain.setTargetValue (Decibels::decibelsToGain (inParam->load()));
     { const float g0 = inGain.getCurrentValue(); const float g1 = inGain.skip (n); work.applyGainRamp (0, n, g0, g1); }
 
     float inPeak = work.getMagnitude (0, 0, n);
     inLevel.store (jmax (inPeak, inLevel.load() * std::pow (meterFall, (float) n)));
     tuner.push (work.getReadPointer (0), n);
 
-    // 2. Noise gate (off at the bottom of its range).
+    // 2. Noise gate (off at the bottom of its range). Switched off while closed, it opens smoothly first.
     const float thr = gateParam->load();
-    if (thr > -89.5f)
+    const bool gateOn = thr > -89.5f;
+    if (gateOn || gateGain < 0.9999f)
     {
         const float thrLin = Decibels::decibelsToGain (thr);
         auto* l = work.getWritePointer (0); auto* r = work.getWritePointer (1);
@@ -154,20 +221,39 @@ void RigProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         {
             const float x = jmax (std::abs (l[i]), std::abs (r[i]));
             gateEnv = x > gateEnv ? x : gateEnv * gateRel + x * (1.0f - gateRel);
-            const float target = gateEnv >= thrLin ? 1.0f : jlimit (0.0f, 1.0f, std::pow (gateEnv / thrLin, 3.0f));
+            const float below = gateEnv / thrLin;
+            const float target = ! gateOn || below >= 1.0f ? 1.0f : below * below * below;
             gateGain = target > gateGain ? target + (gateGain - target) * gateAtt : target + (gateGain - target) * gateRel;
             l[i] *= gateGain; r[i] *= gateGain;
         }
     }
+    else { gateGain = 1.0f; gateEnv = 0.0f; }
 
     // 3. The pedals, the amp and the cab, in order. Each one handles its own footswitch.
     AudioBuffer<float> chain (work.getArrayOfWritePointers(), 2, n);
-    const bool cabOn = paramValue (powerhouse, "cabinet", 1.0f) >= 0.5f;
     for (int b = 0; b < numBlocks; ++b)
     {
-        if (b == cabinet && ! cabOn) continue;   // the amp's CABINET switch
-        blocks[(size_t) b]->setPlayHead (getPlayHead());
-        blocks[(size_t) b]->processBlock (chain, midi);
+        auto& block = *blocks[(size_t) b];
+        block.setPlayHead (getPlayHead());
+        if (b != cabinet) { block.processBlock (chain, midi); continue; }
+
+        // the amp's CABINET switch: a short fade between the raw amp and the cab
+        const float want = cabSwitch->getValue() >= 0.5f ? 1.0f : 0.0f;
+        const bool wasOff = ! cabMix.isSmoothing() && cabMix.getCurrentValue() <= 0.0f;
+        if (wasOff && want <= 0.0f) { cabWarm = 0; continue; }
+        if (wasOff && cabWarm == 0) block.reset();
+        // switched on: the cab listens for 10 ms before you hear it, so it doesn't start from a standstill
+        const bool warming = wasOff && cabWarm < (int) (getSampleRate() * 0.01);
+        if (warming) cabWarm += n; else cabMix.setTargetValue (want);
+        const bool fading = warming || cabMix.isSmoothing();
+        if (fading) for (int ch = 0; ch < 2; ++ch) noCab.copyFrom (ch, 0, chain, ch, 0, n);
+        block.processBlock (chain, midi);
+        if (fading)
+            for (int i = 0; i < n; ++i)
+            {
+                const float m = cabMix.getNextValue();   // stays at 0 while warming
+                for (int ch = 0; ch < 2; ++ch) { auto* d = chain.getWritePointer (ch); const float raw = noCab.getSample (ch, i); d[i] = raw + (d[i] - raw) * m; }
+            }
     }
 
     // 4. Output level, then a safety limiter so nothing leaves the rig past full scale.
@@ -176,16 +262,12 @@ void RigProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     dsp::AudioBlock<float> blk (chain);
     limiter.process (dsp::ProcessContextReplacing<float> (blk));
 
-    if (tunerOpen.load() && muteParam->load() >= 0.5f)
-        chain.clear();
+    muteGain.setTargetValue (tunerOpen.load() && muteParam->load() >= 0.5f ? 0.0f : 1.0f);
+    if (muteGain.isSmoothing()) muteGain.applyGain (chain, n);
+    else if (muteGain.getCurrentValue() <= 0.0f) chain.clear();
 
     outLevel.store (jmax (chain.getMagnitude (0, n), outLevel.load() * std::pow (meterFall, (float) n)));
-
-    for (int ch = 0; ch < outCh; ++ch)
-    {
-        if (outCh == 1) { buffer.copyFrom (0, 0, chain, 0, 0, n); buffer.addFrom (0, 0, chain, 1, 0, n); buffer.applyGain (0, 0, n, 0.5f); }
-        else buffer.copyFrom (ch, 0, chain, jmin (ch, 1), 0, n);
-    }
+    sendOutput (chain, buffer);
 }
 
 AudioProcessorEditor* RigProcessor::createEditor()
@@ -213,6 +295,7 @@ void RigProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr) return;
     auto state = ValueTree::fromXml (*xml);
     if (! state.hasType ("TheRig")) return;
+    loading.store (true);   // the DAW is loading: these changes aren't yours
     auto rigParams = state.getChildWithName (apvts.state.getType());
     if (rigParams.isValid()) apvts.replaceState (rigParams);
     for (auto t : state)
@@ -223,6 +306,7 @@ void RigProcessor::setStateInformation (const void* data, int size)
             if (isPositiveAndBelow (b, (int) numBlocks) && mb.fromBase64Encoding (t["state"].toString()))
                 blocks[(size_t) b]->setStateInformation (mb.getData(), (int) mb.getSize());
         }
+    loading.store (false);
 }
 
 AudioProcessor* JUCE_CALLTYPE createPluginFilter()

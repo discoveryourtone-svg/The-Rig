@@ -123,6 +123,7 @@ public:
 
     void init(float sampleRate, float* delayMem, size_t delayLen, float* reverbMem, size_t reverbLen) {
         sr_ = sampleRate;
+        feedStep_ = 1.f / (0.005f * sr_);
         dl_.init(delayMem, delayLen);
         // carve reverb memory
         float* p = reverbMem; size_t used = 0;
@@ -230,7 +231,9 @@ public:
         }
 
         float dry = in;
-        float x = bypass_ ? 0.f : in;   // trails: stop feeding, let the tails ring out
+        // trails: stop feeding, let the tails ring out. Faded over 5 ms, so the switch leaves no click in the echoes.
+        feed_ = bypass_ ? std::max(0.f, feed_ - feedStep_) : std::min(1.f, feed_ + feedStep_);
+        float x = in * feed_;
 
         // ---- delay ---------------------------------------------------------
         float ms = timeSm_.next();
@@ -313,7 +316,10 @@ private:
         // FDN: read, damp, mix (Hadamard), write
         float o[kLines];
         modPh_ += 0.31f / sr_; if (modPh_ >= 1.f) modPh_ -= 1.f;
-        float m = std::sin(2.f * kPi * modPh_) * 6.f, m2 = std::cos(2.f * kPi * modPh_ * 1.21f) * 5.f;
+        // The second wobble runs on its own sweep: sharing the first one made it jump each time that one wrapped,
+        // which put a tick in the reverb about every 3 seconds.
+        modPh2_ += 0.31f * 1.21f / sr_; if (modPh2_ >= 1.f) modPh2_ -= 1.f;
+        float m = std::sin(2.f * kPi * modPh_) * 6.f, m2 = std::cos(2.f * kPi * modPh2_) * 5.f;
         for (int i = 0; i < kLines; ++i) {
             float L = lineLen_[i] + (i == 1 ? m : (i == 6 ? m2 : 0.f));
             o[i] = damp_[i].process(line_[i].readLinear(std::max(2.f, L))) * lineGain_[i];
@@ -343,6 +349,7 @@ private:
     OnePoleLP hissLP_;
     float timeMsTarget_ = 500.f, lastTimeKnob_ = -1.f, fbKnob_ = 0.f, space_ = 0.75f;
     bool warm_ = true, bypass_ = false, held_ = false;
+    float feed_ = 1.f, feedStep_ = 0.004f;
     float ph1_ = 0, ph2_ = 0; int coefTick_ = 999;
     uint32_t rng_ = 12345u;
     // tap
@@ -355,7 +362,7 @@ private:
     float apLen_[kAP] = {}, lineLen_[kLines] = {}, lineGain_[kLines] = {};
     OnePoleLP damp_[kLines];
     float rt60_ = 3.4f, predelayMs_ = 30.f, dampHz_ = 5200.f;
-    float lastSize_ = -1, lastRt60_ = -1, lastDamp_ = -1, modPh_ = 0, verbOutGain_ = 0.7f; int verbTick_ = 0;
+    float lastSize_ = -1, lastRt60_ = -1, lastDamp_ = -1, modPh_ = 0, modPh2_ = 0, verbOutGain_ = 0.7f; int verbTick_ = 0;
 };
 
 }  // namespace dyt

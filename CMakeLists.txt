@@ -105,15 +105,19 @@ target_link_libraries(TheRig
     PRIVATE ${RIG_ASSETS} juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
-# Offline checks: renders every page to PNG and runs a riff through the whole rig.
-option(RIG_BUILD_TESTS "Build the offline render/snapshot tool" OFF)
+# Offline checks. RigRender renders every page to PNG and tries every control.
+# RigChecks tests the sound: clicks, memory, sample rates, saving. It needs no screen.
+option(RIG_BUILD_TESTS "Build the offline check tools" OFF)
 if(RIG_BUILD_TESTS)
-    juce_add_console_app(RigRender PRODUCT_NAME "RigRender")
+    foreach(tool RigRender RigChecks)
+        juce_add_console_app(${tool} PRODUCT_NAME "${tool}")
+        target_compile_definitions(${tool} PRIVATE ${RIG_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1
+            JucePlugin_Name="The Rig" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0
+            JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="0.1.0" JucePlugin_Manufacturer="Discover Your Tone"
+            JucePlugin_ManufacturerWebsite="https://discoveryourtone.com" JucePlugin_Desc="The Rig" JucePlugin_Version=0x00010000
+            JucePlugin_EditorRequiresKeyboardFocus=0)
+        target_link_libraries(${tool} PRIVATE ${RIG_ASSETS} juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+    endforeach()
     target_sources(RigRender PRIVATE Tests/RenderMain.cpp ${RIG_SOURCES})
-    target_compile_definitions(RigRender PRIVATE ${RIG_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1
-        JucePlugin_Name="The Rig" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0
-        JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="0.1.0" JucePlugin_Manufacturer="Discover Your Tone"
-        JucePlugin_ManufacturerWebsite="https://discoveryourtone.com" JucePlugin_Desc="The Rig" JucePlugin_Version=0x00010000
-        JucePlugin_EditorRequiresKeyboardFocus=0)
-    target_link_libraries(RigRender PRIVATE ${RIG_ASSETS} juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+    target_sources(RigChecks PRIVATE Tests/ChecksMain.cpp ${RIG_SOURCES})
 endif()

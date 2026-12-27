@@ -98,15 +98,28 @@ juce::StringArray names()
     return s;
 }
 
-Wav getWav (int cab, bool edge)
+static Wav findWav (int cab, bool edge)
 {
-    if (! juce::isPositiveAndBelow (cab, numBuiltIn)) return {};
     const juce::String base = juce::String ("cab_") + kInfo[cab].id + "_";
     int size = 0;
     auto* data = resourceFor (base + (edge ? "edge" : "centre") + ".wav", size);
     if (data == nullptr)   // only one position supplied: use it for both
         data = resourceFor (base + (edge ? "centre" : "edge") + ".wav", size);
     return { data, size };
+}
+
+Wav getWav (int cab, bool edge)
+{
+    // Looked up by name once, when the first cab is built. After that it's a plain table, because
+    // the audio thread asks too and must never wait for memory.
+    static const auto table = []
+    {
+        std::array<Wav, numBuiltIn * 2> t;
+        for (int c = 0; c < numBuiltIn; ++c)
+            for (int e = 0; e < 2; ++e) t[(size_t) (c * 2 + e)] = findWav (c, e == 1);
+        return t;
+    }();
+    return juce::isPositiveAndBelow (cab, numBuiltIn) ? table[(size_t) (cab * 2 + (edge ? 1 : 0))] : Wav {};
 }
 
 const IR& getIR (int cab, bool edge)

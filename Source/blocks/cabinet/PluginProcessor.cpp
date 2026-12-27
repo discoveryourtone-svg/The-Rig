@@ -127,6 +127,8 @@ void CabinetProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     const auto s = currentSettings();
     engine.setSettings (s);
     engine.applyPendingLoads();   // also while bypassed, so the cab is ready when switched on
+    if (isEngaged() && ! wetMix.isSmoothing() && wetMix.getCurrentValue() <= 0.0f)
+        engine.reset();   // coming back on: don't replay what was ringing when it went off
     wetMix.setTargetValue (isEngaged() ? 1.0f : 0.0f);
 
     const int numCh = jmin (buffer.getNumChannels(), numOut);
